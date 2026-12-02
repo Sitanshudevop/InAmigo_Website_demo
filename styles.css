@@ -71,22 +71,59 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--navbar-h) + 20px);
   overflow-x: clip;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
 }
 
-/* Hide Visual Scrollbars While Keeping Scroll Functional */
-html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-.modal__dialog::-webkit-scrollbar,
-.mobile-drawer__panel::-webkit-scrollbar {
-  display: none;
+/* Desktop Only (993px+): Sleek Modern Scrollbar */
+@media (min-width: 993px) {
+  html,
+  .modal__dialog {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(45, 90, 67, 0.38) rgba(239, 236, 230, 0.65);
+  }
+
+  html::-webkit-scrollbar,
+  .modal__dialog::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  html::-webkit-scrollbar-track,
+  .modal__dialog::-webkit-scrollbar-track {
+    background: rgba(239, 236, 230, 0.65);
+  }
+
+  html::-webkit-scrollbar-thumb,
+  .modal__dialog::-webkit-scrollbar-thumb {
+    background: rgba(45, 90, 67, 0.38);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  html::-webkit-scrollbar-thumb:hover,
+  .modal__dialog::-webkit-scrollbar-thumb:hover {
+    background: rgba(45, 90, 67, 0.68);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
 }
 
-.modal__dialog,
-.mobile-drawer__panel {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+/* Mobile & Tablet (<= 992px): Hide Visual Scrollbars */
+@media (max-width: 992px) {
+  html,
+  body,
+  .modal__dialog,
+  .mobile-drawer__panel {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .modal__dialog::-webkit-scrollbar,
+  .mobile-drawer__panel::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 body {
