@@ -1,16 +1,27 @@
 /**
  * InAmigos Foundation — Interactive Experience (Vanilla ES6+)
- * Handles scroll progress, sticky glass navbar, mobile drawer, scroll reveals,
- * animated counters, initiative filtering, project modal, story carousel,
- * and multi-tabbed "Get Involved" forms with validation & confirmation state.
+ *
+ * Modules:
+ *  1. Shared Utilities (formatting, smooth scroll, focus/scroll lock, validation)
+ *  2. Scroll Progress Bar & Sticky Navbar
+ *  3. Magnetic Hover Buttons (fine-pointer devices)
+ *  4. Mobile Slide-Out Drawer
+ *  5. IntersectionObserver Reveals & Animated Counters
+ *  6. Initiative Category Filtering
+ *  7. Accessible Project Detail Modal
+ *  8. Voices from the Ground Carousel
+ *  9. Multi-Tab "Get Involved" Action Hub
+ * 10. Interactive Live Impact Calculator
+ * 11. Footer Utilities
  */
 
 'use strict';
 
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
 
 /* --------------------------------------------------------------------------
-   Project Data for Deep-Dive Modal (6 Authentic InAmigos Flagship Projects)
+   Project Data for Deep-Dive Modal (6 Flagship Initiatives)
    -------------------------------------------------------------------------- */
 const PROJECT_DETAILS = {
   bachpanshala: {
@@ -106,7 +117,127 @@ const PROJECT_DETAILS = {
 };
 
 /* --------------------------------------------------------------------------
-   1. Scroll Progress Bar & Sticky Navbar
+   1. Shared Utilities
+   -------------------------------------------------------------------------- */
+
+/**
+ * Format a numeric value as Indian Rupees (e.g. ₹1,500).
+ * @param {number|string} amount
+ * @returns {string}
+ */
+function formatINR(amount) {
+  return `\u20B9${Number(amount).toLocaleString('en-IN')}`;
+}
+
+/**
+ * Smoothly scroll to a target section by ID, respecting reduced-motion settings.
+ * @param {string} sectionId
+ */
+function scrollToSection(sectionId) {
+  const target = document.getElementById(sectionId);
+  target?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+}
+
+/**
+ * Lock or unlock background page scrolling when overlays are open.
+ * @param {boolean} isLocked
+ */
+function setBodyScrollLocked(isLocked) {
+  document.body.style.overflow = isLocked ? 'hidden' : '';
+}
+
+/**
+ * Toggle `.is-active` and an optional ARIA state attribute across a control group.
+ * @param {NodeListOf<Element>|Element[]} controls
+ * @param {Element} activeEl
+ * @param {string} [ariaAttr]
+ */
+function setActiveControl(controls, activeEl, ariaAttr) {
+  controls.forEach((control) => {
+    const isActive = control === activeEl;
+    control.classList.toggle('is-active', isActive);
+    if (ariaAttr) {
+      control.setAttribute(ariaAttr, String(isActive));
+    }
+  });
+}
+
+/**
+ * Return a validation error message for a form control, or empty string if valid.
+ * @param {HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement} field
+ * @returns {string}
+ */
+function getFieldValidationError(field) {
+  const value = field.value.trim();
+
+  if (field.hasAttribute('required') && !value) {
+    return 'This field is required.';
+  }
+  if (!value) return '';
+
+  if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return 'Please enter a valid email address.';
+  }
+  if (field.type === 'tel' && value.replace(/\D/g, '').length < 10) {
+    return 'Please enter a valid 10-digit phone number.';
+  }
+  if (field.id === 'donorCustom' && Number(value) < 100) {
+    return 'Minimum custom contribution is \u20B9100.';
+  }
+  return '';
+}
+
+/**
+ * Validate a single field and sync its `.has-error` state & error message.
+ * @param {HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement} field
+ * @returns {boolean}
+ */
+function validateField(field) {
+  const group = field.closest('.form-group');
+  const errorEl = group?.querySelector('.form-error');
+  if (!group || !errorEl) return true;
+
+  const message = getFieldValidationError(field);
+  group.classList.toggle('has-error', Boolean(message));
+  errorEl.textContent = message;
+  return !message;
+}
+
+/**
+ * Build confirmation title and body copy keyed by form panel ID.
+ * @param {string} formId
+ * @param {string} formType
+ * @param {FormData} formData
+ * @returns {{ title: string, text: string }}
+ */
+function buildConfirmationCopy(formId, formType, formData) {
+  const name = String(formData.get('name') || 'Changemaker').trim();
+
+  const templates = {
+    'panel-volunteer': () => ({
+      title: `Welcome aboard, ${name}!`,
+      text: `Your ${formType} for ${formData.get('interest')} has been received. Our chapter coordinator will reach out within 48 hours with your onboarding brief.`
+    }),
+    'panel-donate': () => {
+      const amount = formatINR(formData.get('amount') || 500);
+      const impact = formData.get('impact');
+      return {
+        title: `Thank you for your generosity, ${name}!`,
+        text: `Your ${amount} pledge (${impact}) has been logged. A receipt and drive impact update link will be sent to ${formData.get('email')}.`
+      };
+    },
+    'panel-partner': () => ({
+      title: `Partnership Request Logged, ${name}`,
+      text: `Thank you for reaching out on behalf of ${formData.get('organization')}. Our partnerships desk will connect with you to schedule a discovery call.`
+    })
+  };
+
+  const builder = templates[formId] || templates['panel-partner'];
+  return builder();
+}
+
+/* --------------------------------------------------------------------------
+   2. Scroll Progress Bar & Sticky Navbar
    -------------------------------------------------------------------------- */
 function initScrollNavigation() {
   const progressBar = document.getElementById('scrollProgressBar');
@@ -125,21 +256,17 @@ function initScrollNavigation() {
       progressContainer.setAttribute('aria-valuenow', String(progress));
     }
 
-    if (navbar) {
-      navbar.classList.toggle('is-scrolled', scrollTop > 24);
-    }
+    navbar?.classList.toggle('is-scrolled', scrollTop > 24);
 
     let currentId = '';
     sections.forEach((sec) => {
-      const top = sec.offsetTop - 130;
-      if (scrollTop >= top) {
+      if (scrollTop >= sec.offsetTop - 130) {
         currentId = sec.id;
       }
     });
 
     navLinks.forEach((link) => {
-      const target = link.getAttribute('href')?.slice(1);
-      link.classList.toggle('is-active', target === currentId);
+      link.classList.toggle('is-active', link.getAttribute('href')?.slice(1) === currentId);
     });
   }
 
@@ -148,17 +275,17 @@ function initScrollNavigation() {
 }
 
 /* --------------------------------------------------------------------------
-   2. Magnetic Hover Button
+   3. Magnetic Hover Buttons
    -------------------------------------------------------------------------- */
 function initMagneticButtons() {
-  if (prefersReducedMotion || window.matchMedia('(pointer: coarse)').matches) return;
+  if (prefersReducedMotion || isCoarsePointer) return;
 
   document.querySelectorAll('[data-magnetic]').forEach((btn) => {
     btn.addEventListener('mousemove', (e) => {
       const rect = btn.getBoundingClientRect();
-      const x = (e.clientX - rect.left - rect.width / 2) * 0.18;
-      const y = (e.clientY - rect.top - rect.height / 2) * 0.18;
-      btn.style.transform = `translate(${x}px, ${y}px)`;
+      const offsetX = (e.clientX - rect.left - rect.width / 2) * 0.18;
+      const offsetY = (e.clientY - rect.top - rect.height / 2) * 0.18;
+      btn.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
     });
 
     btn.addEventListener('mouseleave', () => {
@@ -168,7 +295,7 @@ function initMagneticButtons() {
 }
 
 /* --------------------------------------------------------------------------
-   3. Mobile Slide-Out Drawer
+   4. Mobile Slide-Out Drawer
    -------------------------------------------------------------------------- */
 function initMobileDrawer() {
   const toggleBtn = document.getElementById('mobileMenuToggle');
@@ -178,39 +305,36 @@ function initMobileDrawer() {
 
   let lastFocused = null;
 
-  function openDrawer() {
-    lastFocused = document.activeElement;
-    drawer.classList.add('is-open');
-    drawer.setAttribute('aria-hidden', 'false');
-    toggleBtn.setAttribute('aria-expanded', 'true');
-    document.body.style.overflow = 'hidden';
-    closeBtn?.focus();
+  function setDrawerOpen(isOpen) {
+    drawer.classList.toggle('is-open', isOpen);
+    drawer.setAttribute('aria-hidden', String(!isOpen));
+    toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    setBodyScrollLocked(isOpen);
+
+    if (isOpen) {
+      lastFocused = document.activeElement;
+      closeBtn?.focus();
+    } else {
+      lastFocused?.focus();
+    }
   }
 
-  function closeDrawer() {
-    drawer.classList.remove('is-open');
-    drawer.setAttribute('aria-hidden', 'true');
-    toggleBtn.setAttribute('aria-expanded', 'false');
-    document.body.style.overflow = '';
-    lastFocused?.focus();
-  }
-
-  toggleBtn.addEventListener('click', openDrawer);
-  closeBtn?.addEventListener('click', closeDrawer);
+  toggleBtn.addEventListener('click', () => setDrawerOpen(true));
+  closeBtn?.addEventListener('click', () => setDrawerOpen(false));
 
   drawer.querySelectorAll('[data-drawer-close], .drawer-link, .drawer-cta').forEach((el) => {
-    el.addEventListener('click', closeDrawer);
+    el.addEventListener('click', () => setDrawerOpen(false));
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && drawer.classList.contains('is-open')) {
-      closeDrawer();
+      setDrawerOpen(false);
     }
   });
 }
 
 /* --------------------------------------------------------------------------
-   4. Scroll-Triggered Reveal Animations & Animated Counters
+   5. Scroll-Triggered Reveal Animations & Animated Counters
    -------------------------------------------------------------------------- */
 function initObservers() {
   const revealEls = document.querySelectorAll('[data-reveal]');
@@ -223,9 +347,7 @@ function initObservers() {
         entries.forEach((entry) => {
           if (!entry.isIntersecting) return;
           const delay = Number(entry.target.dataset.revealDelay || 0);
-          setTimeout(() => {
-            entry.target.classList.add('is-revealed');
-          }, delay);
+          setTimeout(() => entry.target.classList.add('is-revealed'), delay);
           observer.unobserve(entry.target);
         });
       },
@@ -236,6 +358,7 @@ function initObservers() {
   }
 
   const counters = document.querySelectorAll('.counter');
+  const countersGrid = document.getElementById('countersGrid');
   let countersAnimated = false;
 
   function animateCounter(el) {
@@ -253,26 +376,20 @@ function initObservers() {
     function step(now) {
       const elapsed = Math.min(1, (now - startTime) / duration);
       const eased = 1 - Math.pow(1 - elapsed, 3);
-      const current = Math.round(eased * target);
-      el.textContent = `${current.toLocaleString('en-IN')}${suffix}`;
-      if (elapsed < 1) {
-        requestAnimationFrame(step);
-      }
+      el.textContent = `${Math.round(eased * target).toLocaleString('en-IN')}${suffix}`;
+      if (elapsed < 1) requestAnimationFrame(step);
     }
 
     requestAnimationFrame(step);
   }
 
-  const countersGrid = document.getElementById('countersGrid');
   if (countersGrid && 'IntersectionObserver' in window) {
     const counterObserver = new IntersectionObserver(
       (entries) => {
-        if (countersAnimated) return;
-        if (entries.some((e) => e.isIntersecting)) {
-          countersAnimated = true;
-          counters.forEach(animateCounter);
-          counterObserver.disconnect();
-        }
+        if (countersAnimated || !entries.some((e) => e.isIntersecting)) return;
+        countersAnimated = true;
+        counters.forEach(animateCounter);
+        counterObserver.disconnect();
       },
       { threshold: 0.25 }
     );
@@ -283,7 +400,7 @@ function initObservers() {
 }
 
 /* --------------------------------------------------------------------------
-   5. Initiative Category Filtering
+   6. Initiative Category Filtering
    -------------------------------------------------------------------------- */
 function initInitiativeFilters() {
   const filterTabs = document.querySelectorAll('.filter-tab');
@@ -292,27 +409,25 @@ function initInitiativeFilters() {
   filterTabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       const filter = tab.dataset.filter;
-
-      filterTabs.forEach((t) => {
-        const active = t === tab;
-        t.classList.toggle('is-active', active);
-        t.setAttribute('aria-selected', String(active));
-      });
+      setActiveControl(filterTabs, tab, 'aria-selected');
 
       cards.forEach((card) => {
         const matches = filter === 'all' || card.dataset.category === filter;
         card.classList.toggle('is-hidden', !matches);
-        if (matches) {
-          card.classList.add('is-revealed');
-        }
+        if (matches) card.classList.add('is-revealed');
       });
     });
   });
 }
 
 /* --------------------------------------------------------------------------
-   6. Interactive Project Detail Modal (Accessible Focus Trap + Esc)
+   7. Accessible Project Detail Modal (Focus Trap + Esc)
    -------------------------------------------------------------------------- */
+
+/**
+ * Initialize the project detail modal and wire its "Volunteer" CTA to the Action Hub.
+ * @param {(tabName: string) => void} switchActionTab
+ */
 function initProjectModal(switchActionTab) {
   const modal = document.getElementById('projectModal');
   if (!modal) return;
@@ -320,7 +435,6 @@ function initProjectModal(switchActionTab) {
   const dialog = modal.querySelector('.modal__dialog');
   const closeBtn = document.getElementById('modalCloseBtn');
   const volunteerBtn = document.getElementById('modalVolunteerBtn');
-
   const modalImage = document.getElementById('modalImage');
   const modalCategory = document.getElementById('modalCategory');
   const modalTitle = document.getElementById('modalTitle');
@@ -351,14 +465,14 @@ function initProjectModal(switchActionTab) {
 
     modal.classList.add('is-open');
     modal.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
+    setBodyScrollLocked(true);
     closeBtn?.focus();
   }
 
   function closeModal() {
     modal.classList.remove('is-open');
     modal.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
+    setBodyScrollLocked(false);
     lastTrigger?.focus();
   }
 
@@ -366,46 +480,42 @@ function initProjectModal(switchActionTab) {
     btn.addEventListener('click', () => openModal(btn.dataset.projectId, btn));
   });
 
-  modal.querySelectorAll('[data-modal-close]').forEach((el) => {
-    el.addEventListener('click', closeModal);
-  });
+  modal.querySelectorAll('[data-modal-close]').forEach((el) => el.addEventListener('click', closeModal));
   closeBtn?.addEventListener('click', closeModal);
 
   volunteerBtn?.addEventListener('click', () => {
     closeModal();
     switchActionTab('volunteer');
-    document.getElementById('get-involved')?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    scrollToSection('get-involved');
   });
 
   document.addEventListener('keydown', (e) => {
     if (!modal.classList.contains('is-open')) return;
-
     if (e.key === 'Escape') {
       closeModal();
       return;
     }
+    if (e.key !== 'Tab') return;
 
-    if (e.key === 'Tab') {
-      const focusables = dialog.querySelectorAll(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
+    const focusables = dialog.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    if (!focusables.length) return;
 
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
     }
   });
 }
 
 /* --------------------------------------------------------------------------
-   7. Voices from the Ground Carousel
+   8. Voices from the Ground Carousel
    -------------------------------------------------------------------------- */
 function initStoriesCarousel() {
   const track = document.getElementById('carouselTrack');
@@ -417,13 +527,8 @@ function initStoriesCarousel() {
   const cards = Array.from(track.children);
   let index = 0;
 
-  function getVisibleCount() {
-    return window.innerWidth <= 768 ? 1 : 2;
-  }
-
-  function getMaxIndex() {
-    return Math.max(0, cards.length - getVisibleCount());
-  }
+  const getVisibleCount = () => (window.innerWidth <= 768 ? 1 : 2);
+  const getMaxIndex = () => Math.max(0, cards.length - getVisibleCount());
 
   function renderDots() {
     const totalStops = getMaxIndex() + 1;
@@ -447,8 +552,7 @@ function initStoriesCarousel() {
 
     const gap = 24;
     const cardWidth = cards[0].getBoundingClientRect().width;
-    const offset = index * (cardWidth + gap);
-    track.style.transform = `translateX(-${offset}px)`;
+    track.style.transform = `translateX(-${index * (cardWidth + gap)}px)`;
 
     prevBtn.disabled = index === 0;
     nextBtn.disabled = index >= maxIndex;
@@ -490,8 +594,7 @@ function initStoriesCarousel() {
   window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
   if ('ResizeObserver' in window && track.parentElement) {
-    const ro = new ResizeObserver(handleResize);
-    ro.observe(track.parentElement);
+    new ResizeObserver(handleResize).observe(track.parentElement);
   }
 
   renderDots();
@@ -499,8 +602,13 @@ function initStoriesCarousel() {
 }
 
 /* --------------------------------------------------------------------------
-   8. Multi-Tab "Get Involved" Hub (Validation, Tiers & Confirmation)
+   9. Multi-Tab "Get Involved" Action Hub
    -------------------------------------------------------------------------- */
+
+/**
+ * Initialize the 3-tab Action Hub (Volunteer, Donate, Partner) with validation.
+ * @returns {(tabName: string) => void} Function to programmatically switch tabs.
+ */
 function initActionHub() {
   const tabs = document.querySelectorAll('.action-tab');
   const panels = document.querySelectorAll('.action-panel');
@@ -516,91 +624,50 @@ function initActionHub() {
     activeTabName = tabName;
     if (confirmation) confirmation.hidden = true;
 
-    tabs.forEach((tab) => {
-      const isMatch = tab.dataset.tab === tabName;
-      tab.classList.toggle('is-active', isMatch);
-      tab.setAttribute('aria-selected', String(isMatch));
-    });
+    const matchingTab = Array.from(tabs).find((t) => t.dataset.tab === tabName);
+    if (matchingTab) setActiveControl(tabs, matchingTab, 'aria-selected');
 
     panels.forEach((panel) => {
-      const isMatch = panel.id === `panel-${tabName}`;
-      panel.classList.toggle('is-active', isMatch);
+      panel.classList.toggle('is-active', panel.id === `panel-${tabName}`);
     });
   }
 
-  tabs.forEach((tab) => {
-    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
-  });
-
+  tabs.forEach((tab) => tab.addEventListener('click', () => switchTab(tab.dataset.tab)));
   document.querySelectorAll('[data-select-tab]').forEach((trigger) => {
     trigger.addEventListener('click', () => switchTab(trigger.dataset.selectTab));
   });
 
+  // Donation impact tier selection & custom amount sync
   const tierCards = document.querySelectorAll('.tier-card');
   const donateAmountInput = document.getElementById('donateAmount');
   const donateImpactInput = document.getElementById('donateImpact');
   const customAmountInput = document.getElementById('donorCustom');
   const donateSubmitBtn = document.getElementById('donateSubmitBtn');
 
-  function updateDonateButton(amount, impactText) {
-    if (!donateSubmitBtn) return;
-    const formatted = Number(amount).toLocaleString('en-IN');
-    donateSubmitBtn.textContent = impactText
-      ? `Pledge \u20B9${formatted} \u2022 ${impactText}`
-      : `Pledge \u20B9${formatted} \u2022 Custom Drive Support`;
+  function syncDonateState(amount, impactText, clearCustom = false) {
+    if (donateAmountInput) donateAmountInput.value = String(amount);
+    if (donateImpactInput) donateImpactInput.value = impactText || 'Custom Grassroots Drive Support';
+    if (clearCustom && customAmountInput) customAmountInput.value = '';
+    if (donateSubmitBtn) {
+      const label = impactText || 'Custom Drive Support';
+      donateSubmitBtn.textContent = `Pledge ${formatINR(amount)} \u2022 ${label}`;
+    }
   }
 
   tierCards.forEach((card) => {
     card.addEventListener('click', () => {
       tierCards.forEach((c) => c.classList.remove('is-selected'));
       card.classList.add('is-selected');
-      const amt = card.dataset.amount;
-      const imp = card.dataset.impact;
-      if (donateAmountInput) donateAmountInput.value = amt;
-      if (donateImpactInput) donateImpactInput.value = imp;
-      if (customAmountInput) customAmountInput.value = '';
-      updateDonateButton(amt, imp);
+      syncDonateState(card.dataset.amount, card.dataset.impact, true);
     });
   });
 
   customAmountInput?.addEventListener('input', () => {
     const val = Number(customAmountInput.value);
-    if (val >= 100) {
-      tierCards.forEach((c) => c.classList.remove('is-selected'));
-      if (donateAmountInput) donateAmountInput.value = String(val);
-      if (donateImpactInput) donateImpactInput.value = 'Custom Grassroots Drive Support';
-      updateDonateButton(val, '');
-    }
+    if (val < 100) return;
+    tierCards.forEach((c) => c.classList.remove('is-selected'));
+    syncDonateState(val, '');
   });
-
-  function validateField(field) {
-    const group = field.closest('.form-group');
-    const errorEl = group?.querySelector('.form-error');
-    if (!group || !errorEl) return true;
-
-    let message = '';
-    const value = field.value.trim();
-
-    if (field.hasAttribute('required') && !value) {
-      message = 'This field is required.';
-    } else if (field.type === 'email' && value) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(value)) {
-        message = 'Please enter a valid email address.';
-      }
-    } else if (field.type === 'tel' && value) {
-      const digits = value.replace(/\D/g, '');
-      if (digits.length < 10) {
-        message = 'Please enter a valid 10-digit phone number.';
-      }
-    } else if (field.id === 'donorCustom' && value && Number(value) < 100) {
-      message = 'Minimum custom contribution is \u20B9100.';
-    }
-
-    group.classList.toggle('has-error', Boolean(message));
-    errorEl.textContent = message;
-    return !message;
-  }
 
   panels.forEach((form) => {
     const fields = form.querySelectorAll('input:not([type="hidden"]), select, textarea');
@@ -616,41 +683,21 @@ function initActionHub() {
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      let isFormValid = true;
-
-      fields.forEach((field) => {
-        if (!validateField(field)) {
-          isFormValid = false;
-        }
-      });
-
-      if (!isFormValid) {
+      const allValid = Array.from(fields).map(validateField).every(Boolean);
+      if (!allValid) {
         form.querySelector('.has-error input, .has-error select, .has-error textarea')?.focus();
         return;
       }
 
-      const formData = new FormData(form);
-      const name = String(formData.get('name') || 'Changemaker').trim();
-      const formType = form.dataset.formType || 'Submission';
-      const randomNum = Math.floor(1000 + Math.random() * 9000);
-      const refId = `IAF-2026-${randomNum}`;
+      const { title, text } = buildConfirmationCopy(
+        form.id,
+        form.dataset.formType || 'Submission',
+        new FormData(form)
+      );
 
-      if (form.id === 'panel-volunteer') {
-        const interest = formData.get('interest');
-        confTitle.textContent = `Welcome aboard, ${name}!`;
-        confText.textContent = `Your ${formType} for ${interest} has been received. Our chapter coordinator will reach out within 48 hours with your onboarding brief.`;
-      } else if (form.id === 'panel-donate') {
-        const amount = Number(formData.get('amount') || 500).toLocaleString('en-IN');
-        const impact = formData.get('impact');
-        confTitle.textContent = `Thank you for your generosity, ${name}!`;
-        confText.textContent = `Your \u20B9${amount} pledge (${impact}) has been logged. A receipt and drive impact update link will be sent to ${formData.get('email')}.`;
-      } else {
-        const org = formData.get('organization');
-        confTitle.textContent = `Partnership Request Logged, ${name}`;
-        confText.textContent = `Thank you for reaching out on behalf of ${org}. Our partnerships desk will connect with you to schedule a discovery call.`;
-      }
-
-      if (confRefId) confRefId.textContent = refId;
+      if (confTitle) confTitle.textContent = title;
+      if (confText) confText.textContent = text;
+      if (confRefId) confRefId.textContent = `IAF-2026-${Math.floor(1000 + Math.random() * 9000)}`;
 
       panels.forEach((p) => p.classList.remove('is-active'));
       if (confirmation) confirmation.hidden = false;
@@ -658,16 +705,18 @@ function initActionHub() {
     });
   });
 
-  resetBtn?.addEventListener('click', () => {
-    switchTab(activeTabName);
-  });
-
+  resetBtn?.addEventListener('click', () => switchTab(activeTabName));
   return switchTab;
 }
 
 /* --------------------------------------------------------------------------
-   9. Interactive Live Impact Calculator
+   10. Interactive Live Impact Calculator
    -------------------------------------------------------------------------- */
+
+/**
+ * Initialize the live impact translator slider and frequency toggle.
+ * @param {(tabName: string) => void} switchActionTab
+ */
 function initImpactCalculator(switchActionTab) {
   const slider = document.getElementById('impactSlider');
   const amountDisplay = document.getElementById('calcAmountDisplay');
@@ -685,34 +734,29 @@ function initImpactCalculator(switchActionTab) {
 
   function updateCalculator() {
     const amount = Number(slider.value);
-    const multiplier = frequency === 'monthly' ? 12 : 1;
-    const totalValue = amount * multiplier;
+    const totalValue = amount * (frequency === 'monthly' ? 12 : 1);
 
     // Equivalence ratios: ₹500 = 1 kit, ₹100 = 1 meal, ₹200 = 1 sapling
     const kits = Math.max(1, Math.round(totalValue / 500));
     const meals = Math.max(5, Math.round(totalValue / 100));
     const trees = Math.max(2, Math.round(totalValue / 200));
 
-    const formattedAmount = amount.toLocaleString('en-IN');
-    amountDisplay.textContent = `\u20B9${formattedAmount}`;
+    const formatted = formatINR(amount);
+    amountDisplay.textContent = formatted;
     slider.setAttribute('aria-valuenow', String(amount));
 
-    // Update slider track gradient fill
-    const min = Number(slider.min);
-    const max = Number(slider.max);
-    const pct = ((amount - min) / (max - min)) * 100;
+    const pct = ((amount - Number(slider.min)) / (Number(slider.max) - Number(slider.min))) * 100;
     slider.style.background = `linear-gradient(90deg, #FCD34D ${pct}%, rgba(255, 255, 255, 0.2) ${pct}%)`;
 
     if (periodLabel) {
       periodLabel.textContent = frequency === 'monthly' ? 'per month \u2022 12-month impact' : 'one-time drive gift';
     }
-
     if (kitsEl) kitsEl.textContent = kits.toLocaleString('en-IN');
     if (mealsEl) mealsEl.textContent = meals.toLocaleString('en-IN');
     if (treesEl) treesEl.textContent = trees.toLocaleString('en-IN');
 
     if (summaryEl) {
-      const freqWord = frequency === 'monthly' ? `monthly pledge (\u20B9${formattedAmount}/mo)` : `\u20B9${formattedAmount} gift`;
+      const freqWord = frequency === 'monthly' ? `monthly pledge (${formatted}/mo)` : `${formatted} gift`;
       summaryEl.textContent = `Your ${freqWord} unlocks ${kits} learning kits, ${meals} Seva meals, and ${trees} native saplings.`;
     }
   }
@@ -720,11 +764,7 @@ function initImpactCalculator(switchActionTab) {
   freqBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       frequency = btn.dataset.freq || 'once';
-      freqBtns.forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-pressed', String(active));
-      });
+      setActiveControl(freqBtns, btn, 'aria-pressed');
       updateCalculator();
     });
   });
@@ -740,25 +780,25 @@ function initImpactCalculator(switchActionTab) {
     const donateSubmitBtn = document.getElementById('donateSubmitBtn');
 
     switchActionTab('donate');
-
     document.querySelectorAll('.tier-card').forEach((c) => c.classList.remove('is-selected'));
+
     if (customInput) customInput.value = String(amount);
     if (donateAmountInput) donateAmountInput.value = String(amount);
     if (donateImpactInput) {
       donateImpactInput.value = frequency === 'monthly' ? 'Monthly Grassroots Impact' : 'Custom Grassroots Drive Support';
     }
     if (donateSubmitBtn) {
-      donateSubmitBtn.textContent = `Pledge \u20B9${amount.toLocaleString('en-IN')} \u2022 Fund This Impact`;
+      donateSubmitBtn.textContent = `Pledge ${formatINR(amount)} \u2022 Fund This Impact`;
     }
 
-    document.getElementById('get-involved')?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    scrollToSection('get-involved');
   });
 
   updateCalculator();
 }
 
 /* --------------------------------------------------------------------------
-   10. Footer Utilities
+   11. Footer Utilities
    -------------------------------------------------------------------------- */
 function initFooter() {
   const yearEl = document.getElementById('currentYear');
@@ -766,14 +806,13 @@ function initFooter() {
     yearEl.textContent = String(new Date().getFullYear());
   }
 
-  const backToTopBtn = document.getElementById('backToTop');
-  backToTopBtn?.addEventListener('click', () => {
+  document.getElementById('backToTop')?.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
   });
 }
 
 /* --------------------------------------------------------------------------
-   Initialize All Modules
+   Bootstrap
    -------------------------------------------------------------------------- */
 document.addEventListener('DOMContentLoaded', () => {
   initScrollNavigation();
